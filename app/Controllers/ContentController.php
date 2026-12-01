@@ -1,98 +1,87 @@
 <?php
+final class ContentController {
+    public function __construct(private PDO $db) {}
 
-class ContentController
-{
-    private DataStore $store;
-
-    public function __construct(DataStore $store)
-    {
-        $this->store = $store;
-    }
-
-    public function index(): never
-    {
-        $items = $this->store->all('contents');
-        $search = strtolower(trim((string)($_GET['buscar'] ?? '')));
-        $type = strtolower(trim((string)($_GET['tipo'] ?? '')));
-        $genre = strtolower(trim((string)($_GET['genero'] ?? '')));
-
+    public function index(): never {
+        $sql = 'SELECT * FROM contenidos WHERE 1=1';
+        $params = [];
+        $search = trim((string)($_GET['buscar'] ?? ''));
         if ($search !== '') {
-            $items = array_filter($items, fn($item) => str_contains(strtolower($item['title'] ?? ''), $search));
+            $sql .= ' AND (titulo LIKE :titulo_buscar OR descripcion LIKE :descripcion_buscar)';
+            $params['titulo_buscar'] = '%' . $search . '%';
+            $params['descripcion_buscar'] = '%' . $search . '%';
         }
-        if ($type !== '') {
-            $items = array_filter($items, fn($item) => strtolower($item['type'] ?? '') === $type);
-        }
-        if ($genre !== '') {
-            $items = array_filter($items, fn($item) => strtolower($item['genre'] ?? '') === $genre);
-        }
-
-        Response::json(['contenidos' => array_values($items)]);
-    }
-
-    public function show(int $id): never
-    {
-        foreach ($this->store->all('contents') as $item) {
-            if ((int)$item['id'] === $id) {
-                Response::json(['contenido' => $item]);
+        foreach (['tipo' => 'tipo', 'genero' => 'genero'] as $query => $column) {
+            $value = trim((string)($_GET[$query] ?? ''));
+            if ($value !== '') {
+                $sql .= " AND $column = :$query";
+                $params[$query] = $value;
             }
         }
-        Response::json(['mensaje' => 'Contenido no encontrado'], 404);
+        $sql .= ' ORDER BY id';
+        $statement = $this->db->prepare($sql);
+        $statement->execute($params);
+        Response::json(['contenidos' => $statement->fetchAll()]);
     }
 
-    public function create(array $body): never
-    {
-        $title = trim((string)($body['titulo'] ?? ''));
-        $type = strtolower(trim((string)($body['tipo'] ?? '')));
-        $genre = trim((string)($body['genero'] ?? ''));
-        $year = (int)($body['anio'] ?? 0);
-        $duration = (int)($body['duracion_minutos'] ?? 0);
-        $description = trim((string)($body['descripcion'] ?? ''));
+    public function show(int $id, int $status = 200): never {
+        $statement = $this->db->prepare('SELECT * FROM contenidos WHERE id = :id');
+        $statement->execute(['id' => $id]);
+        $item = $statement->fetch();
+        if (!$item) Response::json(['mensaje' => 'Contenido no encontrado'], 404);
+        Response::json(['contenido' => $item], $status);
+    }
 
-        if ($title === '' || !in_array($type, ['pelicula', 'serie'], true) || $genre === '' || $year < 1900 || $duration < 1) {
-            Response::json(['mensaje' => 'Datos del contenido incompletos o inválidos'], 422);
-        }
+    public function create(array $body): never {
+        $item = $this->validate($body);
+        $statement = $this->db->prepare(
+            'INSERT INTO contenidos (titulo, tipo, genero, anio, duracion_minutos, descripcion)
+             VALUES (:titulo, :tipo, :genero, :anio, :duracion_minutos, :descripcion)'
+        );
+        $statement->execute($item);
+        $this->show((int)$this->db->lastInsertId(), 201);
+    }
 
-        $items = $this->store->all('contents');
+    public function update(int $id, array $body): never {
+        $statement = $this->db->prepare('SELECT * FROM contenidos WHERE id = :id');
+        $statement->execute(['id' => $id]);
+        $current = $statement->fetch();
+        if (!$current) Response::json(['mensaje' => 'Contenido no encontrado'], 404);
+
+        $item = $this->validate(array_merge($current, $body));
+        $item['id'] = $id;
+        $statement = $this->db->prepare(
+            'UPDATE contenidos SET titulo = :titulo, tipo = :tipo, genero = :genero,
+             anio = :anio, duracion_minutos = :duracion_minutos, descripcion = :descripcion
+             WHERE id = :id'
+        );
+        $statement->execute($item);
+        $this->show($id);
+    }
+
+    public function delete(int $id): never {
+        $statement = $this->db->prepare('DELETE FROM contenidos WHERE id = :id');
+        $statement->execute(['id' => $id]);
+        if (!$statement->rowCount()) Response::json(['mensaje' => 'Contenido no encontrado'], 404);
+        Response::json(['mensaje' => 'Contenido eliminado correctamente']);
+    }
+
+    private function validate(array $body): array {
         $item = [
-            'id' => $this->store->nextId('contents'),
-            'title' => $title,
-            'type' => $type,
-            'genre' => $genre,
-            'year' => $year,
-            'duration_minutes' => $duration,
-            'description' => $description
+            'titulo' => trim((string)($body['titulo'] ?? '')),
+            'tipo' => strtolower(trim((string)($body['tipo'] ?? ''))),
+            'genero' => trim((string)($body['genero'] ?? '')),
+            'anio' => filter_var($body['anio'] ?? null, FILTER_VALIDATE_INT),
+            'duracion_minutos' => filter_var($body['duracion_minutos'] ?? null, FILTER_VALIDATE_INT),
+            'descripcion' => trim((string)($body['descripcion'] ?? '')),
         ];
-        $items[] = $item;
-        $this->store->save('contents', $items);
-        Response::json(['mensaje' => 'Contenido creado', 'contenido' => $item], 201);
-    }
-
-    public function update(int $id, array $body): never
-    {
-        $items = $this->store->all('contents');
-        foreach ($items as $index => $item) {
-            if ((int)$item['id'] === $id) {
-                $items[$index]['title'] = trim((string)($body['titulo'] ?? $item['title']));
-                $items[$index]['type'] = strtolower(trim((string)($body['tipo'] ?? $item['type'])));
-                $items[$index]['genre'] = trim((string)($body['genero'] ?? $item['genre']));
-                $items[$index]['year'] = (int)($body['anio'] ?? $item['year']);
-                $items[$index]['duration_minutes'] = (int)($body['duracion_minutos'] ?? $item['duration_minutes']);
-                $items[$index]['description'] = trim((string)($body['descripcion'] ?? $item['description']));
-                $this->store->save('contents', $items);
-                Response::json(['mensaje' => 'Contenido actualizado', 'contenido' => $items[$index]]);
-            }
-        }
-        Response::json(['mensaje' => 'Contenido no encontrado'], 404);
-    }
-
-    public function delete(int $id): never
-    {
-        $items = $this->store->all('contents');
-        $filtered = array_values(array_filter($items, fn($item) => (int)$item['id'] !== $id));
-        if (count($filtered) === count($items)) {
-            Response::json(['mensaje' => 'Contenido no encontrado'], 404);
-        }
-        $this->store->save('contents', $filtered);
-        Response::json(['mensaje' => 'Contenido eliminado']);
+        $titleLength = preg_match_all('/./us', $item['titulo']);
+        $genreLength = preg_match_all('/./us', $item['genero']);
+        if ($item['titulo'] === '' || $titleLength === false || $titleLength > 180) Response::json(['mensaje' => 'Título obligatorio (máximo 180 caracteres)'], 422);
+        if (!in_array($item['tipo'], ['pelicula', 'serie'], true)) Response::json(['mensaje' => 'Tipo debe ser pelicula o serie'], 422);
+        if ($item['genero'] === '' || $genreLength === false || $genreLength > 80) Response::json(['mensaje' => 'Género obligatorio (máximo 80 caracteres)'], 422);
+        if ($item['anio'] === false || $item['anio'] < 1900 || $item['anio'] > (int)date('Y') + 5) Response::json(['mensaje' => 'Año fuera de rango'], 422);
+        if ($item['duracion_minutos'] === false || $item['duracion_minutos'] < 1 || $item['duracion_minutos'] > 65535) Response::json(['mensaje' => 'Duración inválida'], 422);
+        return $item;
     }
 }
