@@ -24,12 +24,12 @@ final class ContentController {
         Response::json(['contenidos' => $statement->fetchAll()]);
     }
 
-    public function show(int $id): never {
+    public function show(int $id, int $status = 200): never {
         $statement = $this->db->prepare('SELECT * FROM contenidos WHERE id = :id');
         $statement->execute(['id' => $id]);
         $item = $statement->fetch();
         if (!$item) Response::json(['mensaje' => 'Contenido no encontrado'], 404);
-        Response::json(['contenido' => $item]);
+        Response::json(['contenido' => $item], $status);
     }
 
     public function create(array $body): never {
@@ -39,8 +39,7 @@ final class ContentController {
              VALUES (:titulo, :tipo, :genero, :anio, :duracion_minutos, :descripcion)'
         );
         $statement->execute($item);
-        http_response_code(201);
-        $this->show((int)$this->db->lastInsertId());
+        $this->show((int)$this->db->lastInsertId(), 201);
     }
 
     public function update(int $id, array $body): never {
@@ -76,9 +75,11 @@ final class ContentController {
             'duracion_minutos' => filter_var($body['duracion_minutos'] ?? null, FILTER_VALIDATE_INT),
             'descripcion' => trim((string)($body['descripcion'] ?? '')),
         ];
-        if ($item['titulo'] === '' || strlen($item['titulo']) > 720) Response::json(['mensaje' => 'Título obligatorio (máximo 180 caracteres)'], 422);
+        $titleLength = preg_match_all('/./us', $item['titulo']);
+        $genreLength = preg_match_all('/./us', $item['genero']);
+        if ($item['titulo'] === '' || $titleLength === false || $titleLength > 180) Response::json(['mensaje' => 'Título obligatorio (máximo 180 caracteres)'], 422);
         if (!in_array($item['tipo'], ['pelicula', 'serie'], true)) Response::json(['mensaje' => 'Tipo debe ser pelicula o serie'], 422);
-        if ($item['genero'] === '' || strlen($item['genero']) > 320) Response::json(['mensaje' => 'Género obligatorio (máximo 80 caracteres)'], 422);
+        if ($item['genero'] === '' || $genreLength === false || $genreLength > 80) Response::json(['mensaje' => 'Género obligatorio (máximo 80 caracteres)'], 422);
         if ($item['anio'] === false || $item['anio'] < 1900 || $item['anio'] > (int)date('Y') + 5) Response::json(['mensaje' => 'Año fuera de rango'], 422);
         if ($item['duracion_minutos'] === false || $item['duracion_minutos'] < 1 || $item['duracion_minutos'] > 65535) Response::json(['mensaje' => 'Duración inválida'], 422);
         return $item;
