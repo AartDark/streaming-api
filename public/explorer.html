@@ -1,0 +1,31 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Streaming API · Consola</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#eef3ff;font:15px/1.5 system-ui,Segoe UI,sans-serif}main{max-width:1000px;margin:auto;padding:32px 18px}h1{font-size:40px;margin:4px 0}.muted{color:#a8b3cc}.box{background:#151e33;border:1px solid #2a3855;border-radius:14px;padding:18px;margin:18px 0}.grid{display:grid;grid-template-columns:1fr 1.2fr;gap:18px}label{display:block;margin:10px 0 4px;color:#a8b3cc}input,select,textarea{width:100%;padding:10px;color:#eef3ff;background:#0b1428;border:1px solid #354565;border-radius:8px;font:inherit}textarea{min-height:70px}button{border:0;border-radius:8px;padding:10px 13px;font-weight:700;cursor:pointer;background:#79e3a6;color:#0b2417;margin:7px 5px 0 0}button.alt{background:#344561;color:white}button.del{background:#602e3b;color:white}.row{border-bottom:1px solid #30405d;padding:13px 0}.tag,code{color:#b8d0ff}.route{word-break:break-all}.resp{white-space:pre-wrap;overflow:auto;max-height:360px;background:#091225;padding:12px;border-radius:8px}.good{color:#79e3a6}.bad{color:#ff8d9b}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="good"><b>GA7-220501096-AA5-EV03 · CRUD conectado a MySQL · sin token</b></div><h1>Streaming API</h1>
+<p class="muted">Pruebe GET, POST, PUT y DELETE desde esta página. Las respuestas JSON y los códigos HTTP se muestran en el navegador.</p>
+<section class="box"><b>API:</b> <span id="base" class="route"></span><br><b>Base de datos:</b> MySQL/MariaDB — tabla contenidos<br><span id="status">Comprobando…</span></section>
+<div class="grid"><section class="box"><h2 id="heading">Crear contenido</h2><form id="form"><input id="id" type="hidden">
+<label>Título</label><input id="titulo" maxlength="180" required>
+<label>Tipo</label><select id="tipo"><option value="pelicula">Película</option><option value="serie">Serie</option></select>
+<label>Género</label><input id="genero" required maxlength="80">
+<label>Año</label><input id="anio" type="number" min="1900" value="2024" required>
+<label>Duración (minutos)</label><input id="duracion" type="number" min="1" value="90" required>
+<label>Descripción</label><textarea id="descripcion"></textarea>
+<button id="save">Crear (POST)</button><button type="button" class="alt" id="cancel" hidden>Cancelar</button><button type="button" class="alt" id="reload">Consultar lista (GET)</button></form></section>
+<section class="box"><h2>Registros</h2><div id="items" class="muted">Cargando…</div></section></div>
+<section class="box"><h2>Respuesta HTTP</h2><div id="route" class="route"></div><b id="code"></b><pre id="out" class="resp">Esperando…</pre></section>
+<section class="box"><h2>Prueba directa</h2><p>Abra el listado JSON directamente: <a id="getlink" class="route"></a></p><p class="muted">POST, PUT y DELETE se ejecutan desde los botones de esta consola, usando solicitudes HTTP estándar del navegador.</p><code>GET /api · GET /api/contenidos · GET /api/contenidos/{id} · POST /api/contenidos · PUT /api/contenidos/{id} · DELETE /api/contenidos/{id}</code></section>
+</main><script>
+const api=location.origin+location.pathname.replace(/\/$/,'')+'/api', $=id=>document.getElementById(id);
+$('base').textContent=api;$('getlink').href=api+'/contenidos';$('getlink').textContent=api+'/contenidos';
+async function call(method,path,data){$('route').textContent=method+' '+api+path;let opt={method,headers:{Accept:'application/json'}};if(data){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(data)}try{let r=await fetch(api+path,opt),t=await r.text(),j;try{j=JSON.parse(t)}catch{j=t}$('code').textContent='HTTP '+r.status;$('code').className=r.ok?'good':'bad';$('out').textContent=typeof j==='string'?j:JSON.stringify(j,null,2);return {r,j}}catch(e){$('code').textContent='Error de conexión';$('out').textContent=e.message;throw e}}
+async function list(){ $('items').textContent='Cargando…';try{let {r,j}=await call('GET','/contenidos');$('status').textContent=r.ok?'API activa · base de datos conectada':'Revise MySQL y el script SQL';$('status').className=r.ok?'good':'bad';let a=j.contenidos||[];$('items').innerHTML=a.length?a.map(x=>'<div class="row"><b>'+esc(x.titulo)+'</b> <span class="tag">'+esc(x.tipo)+'</span><div class="muted">'+esc(x.genero)+' · '+x.anio+' · '+x.duracion_minutos+' min · ID '+x.id+'</div><div>'+esc(x.descripcion||'')+'</div><button class="alt" onclick="edit('+x.id+')">Editar (PUT)</button><button class="alt" onclick="showOne('+x.id+')">Consultar (GET)</button><button class="del" onclick="removeOne('+x.id+')">Eliminar (DELETE)</button></div>').join(''):'No hay contenidos'}catch{$('items').textContent='No se pudo consultar la API';$('status').textContent='Sin conexión';$('status').className='bad'}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function showOne(id){await call('GET','/contenidos/'+id)}
+async function edit(id){let {r,j}=await call('GET','/contenidos/'+id);if(!r.ok)return;let x=j.contenido;$('id').value=x.id;$('titulo').value=x.titulo;$('tipo').value=x.tipo;$('genero').value=x.genero;$('anio').value=x.anio;$('duracion').value=x.duracion_minutos;$('descripcion').value=x.descripcion;$('heading').textContent='Editar ID '+id;$('save').textContent='Guardar (PUT)';$('cancel').hidden=false;window.scrollTo({top:0,behavior:'smooth'})}
+async function removeOne(id){if(!confirm('¿Eliminar el ID '+id+' de MySQL?'))return;let {r}=await call('DELETE','/contenidos/'+id);if(r.ok)list()}
+function reset(){ $('form').reset();$('id').value='';$('anio').value='2024';$('duracion').value='90';$('heading').textContent='Crear contenido';$('save').textContent='Crear (POST)';$('cancel').hidden=true}
+$('form').addEventListener('submit',async e=>{e.preventDefault();let id=$('id').value,p={titulo:$('titulo').value,tipo:$('tipo').value,genero:$('genero').value,anio:+$('anio').value,duracion_minutos:+$('duracion').value,descripcion:$('descripcion').value};let {r}=await call(id?'PUT':'POST',id?'/contenidos/'+id:'/contenidos',p);if(r.ok){reset();list()}});
+$('reload').onclick=list;$('cancel').onclick=reset;list();
+</script></body></html>
